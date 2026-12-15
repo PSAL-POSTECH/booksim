@@ -61,9 +61,34 @@ void GNNTrafficManager::Init()
   
 }
 
+void GNNTrafficManager::_Multicast(uint32_t subnet, int src, const vector<int>& dsts)
+{
+  Flit * f = _input_queue[subnet][src][0].back();
+  assert(f->head && f->tail);
+  f->mc = true;
+  f->mdest = dsts;
+  _mc_left[f->id] = dsts.size();
+}
+
 void GNNTrafficManager::_RetireFlit( Flit *f, int dest )
 {
   _deadlock_timer = 0;
+
+  if ( f->head && ( f->dest != dest ) ) {
+    ostringstream err;
+    err << "Flit " << f->id << " arrived at incorrect output " << dest;
+    Error( err.str( ) );
+  }
+  
+  if (f->mc) {
+    map<unsigned long long, size_t>::iterator it = _mc_left.find(f->id);
+    assert(it != _mc_left.end());
+    if (--it->second) {
+      f->Free();
+      return;
+    }
+    _mc_left.erase(it);
+  }
   
   assert(_total_in_flight_flits[f->cl].count(f->id) > 0);
   _total_in_flight_flits[f->cl].erase(f->id);
@@ -83,12 +108,6 @@ void GNNTrafficManager::_RetireFlit( Flit *f, int dest )
     << ", hops = " << f->hops
     << ", flat = " << f->atime - f->itime
     << ")." << endl;
-  }
-  
-  if ( f->head && ( f->dest != dest ) ) {
-    ostringstream err;
-    err << "Flit " << f->id << " arrived at incorrect output " << dest;
-    Error( err.str( ) );
   }
   
   if((_slowest_flit[f->cl] < 0) ||

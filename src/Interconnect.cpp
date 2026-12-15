@@ -1,6 +1,8 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
+#include <cassert>
+#include <set>
 
 #include "Interconnect.hpp"
 
@@ -149,6 +151,13 @@ void Interconnect::push(void* packet, uint32_t subnet,
   // _GeneratePacket will calculate packet type and the number of flits
   traffic_manager->_GeneratePacket(packet, addr, bytes, type, HEADER_SIZE, subnet, 
                                    0, traffic_manager->_time, src, dst);
+}
+
+void Interconnect::push(void* packet, uint32_t subnet,
+                        uint64_t addr, int bytes, Type type, int src, const std::vector<int>& dsts) {
+  assert(!dsts.empty() && std::set<int>(dsts.begin(), dsts.end()).size() == dsts.size());
+  push(packet, subnet, addr, bytes, type, src, dsts[0]);
+  if (dsts.size() > 1) traffic_manager->_Multicast(subnet, src, dsts);
 }
 
 void Interconnect::Transfer2BoundaryBuffer(uint32_t subnet, uint32_t output) {

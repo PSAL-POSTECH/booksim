@@ -6,6 +6,7 @@
 #include <string>
 #include <queue>
 #include <cstdint>
+#include <vector>
 
 class Network;
 class Flit;
@@ -32,6 +33,8 @@ public:
   bool is_full(uint32_t nid, uint32_t subnet, uint32_t size) const;
   void push(void* packet, uint32_t subnet, 
             uint64_t addr, int bytes, Type type, int src, int dst);
+  void push(void* packet, uint32_t subnet,
+            uint64_t addr, int bytes, Type type, int src, const std::vector<int>& dsts);
   bool is_empty(uint32_t nid, uint32_t subnet) const;
   const void* top(uint32_t nid, uint32_t subnet) const;
   void pop(uint32_t nid, uint32_t subnet);

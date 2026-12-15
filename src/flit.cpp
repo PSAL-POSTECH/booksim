@@ -98,6 +98,8 @@ void Flit::Reset()
   intm =-1;
   ph = -1;
   data = 0;
+  mc = false;
+  mdest.clear();
 }  
 
 Flit * Flit::New() {

@@ -139,6 +139,13 @@ class IQRouter : public Router {
   
   void _UpdateNOQ(int input, int vc, Flit const * f);
 
+  struct McBranch { int port, vc_start, vc_end; vector<int> dests; };
+  map<int, vector<McBranch> > _mc;
+  vector<long long> _mc_out_cycle;
+  vector<int> _mc_vc_rr;
+  void _McRoute(int input, int vc, Flit * f);
+  void _McSend(Flit const * f, vector<int> const & dests, int input, int output, int out_vc);
+
   // ----------------------------------------
   //
   //   Router Power Modellingyes

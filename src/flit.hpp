@@ -31,6 +31,7 @@
 #include <iostream>
 #include <stack>
 #include <memory>
+#include <vector>
 
 #include "booksim.hpp"
 #include "outputset.hpp"
@@ -87,6 +88,9 @@ public:
 
   // Lookahead route info
   OutputSet la_route_set;
+
+  bool mc;
+  vector<int> mdest;
 
   void Reset();
 

@@ -23,6 +23,8 @@ protected:
                                uint64_t addr, int bytes, booksim2::Interconnect::Type type,
                                int header_size, uint32_t subnet, int cl, int time, int src, int dst);
   virtual int  _IssuePacket( int source, int cl );
+  void _Multicast(uint32_t subnet, int src, const vector<int>& dsts);
+  map<unsigned long long, size_t> _mc_left;
   virtual void _Step();
   
   // record size of _partial_packets for each subnet

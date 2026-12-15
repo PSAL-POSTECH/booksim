@@ -167,6 +167,8 @@ IQRouter::IQRouter( Configuration const & config, Module *parent,
   _switch_hold_in.resize(_inputs*_input_speedup, -1);
   _switch_hold_out.resize(_outputs*_output_speedup, -1);
   _switch_hold_vc.resize(_inputs*_input_speedup, -1);
+  _mc_out_cycle.resize(_outputs, -1);
+  _mc_vc_rr.resize(_outputs, 0);
 
   _bufferMonitor = new BufferMonitor(inputs, _classes);
   _switchMonitor = new SwitchMonitor(inputs, outputs, _classes);
@@ -532,6 +534,9 @@ void IQRouter::_RouteUpdate( )
 		 << ")." << endl;
     }
 
+    if(f->mc) {
+      _McRoute(input, vc, f);
+    }
     cur_buf->Route(vc, _rf, this, f, input);
     cur_buf->SetState(vc, VC::vc_alloc);
     if(_speculative) {
@@ -1977,6 +1982,52 @@ void IQRouter::_SWAllocUpdate( )
 		   << "." << endl;
       }
 
+      if(f->mc) {
+	if(!_routing_delay) {
+	  Error("multicast needs routing_delay > 0");
+	}
+	int const key = input*_vcs + vc;
+	vector<McBranch> & br = _mc[key];
+	assert(br[0].port == output);
+	long long const now = icnt->get_cycle();
+	_mc_out_cycle[output] = now;
+	for(size_t b = 1; b < br.size(); ) {
+	  int const o = br[b].port;
+	  BufferState * const ob = _next_buf[o];
+	  int ovc = -1;
+	  if(_mc_out_cycle[o] != now && _sw_allocator->InputAssigned(o) < 0) {
+	    int const n = br[b].vc_end - br[b].vc_start + 1;
+	    for(int i = 0; i < n && ovc < 0; ++i) {
+	      int const v = br[b].vc_start + (_mc_vc_rr[o] + i) % n;
+	      if(ob->IsAvailableFor(v) && !ob->IsFullFor(v)) {
+		ovc = v;
+	      }
+	    }
+	  }
+	  if(ovc < 0) {
+	    ++b;
+	    continue;
+	  }
+	  _mc_vc_rr[o] = ovc - br[b].vc_start + 1;
+	  ob->TakeBuffer(ovc, key);
+	  _mc_out_cycle[o] = now;
+	  _McSend(f, br[b].dests, input, o, ovc);
+	  br.erase(br.begin() + b);
+	}
+	if(br.size() > 1) {
+	  _McSend(f, br[0].dests, input, output, match_vc);
+	  br.erase(br.begin());
+	  f->dest = br[0].dests[0];
+	  cur_buf->Route(vc, _rf, this, f, input);
+	  cur_buf->SetState(vc, VC::vc_alloc);
+	  _vc_alloc_vcs.push_back(make_pair(-1, make_pair(item.second.first, -1)));
+	  _sw_alloc_vcs.pop_front();
+	  continue;
+	}
+	f->mdest = br[0].dests;
+	f->dest = f->mdest[0];
+	_mc.erase(key);
+      }
       cur_buf->RemoveFlit(vc);
 
 #ifdef TRACK_FLOWS
@@ -2131,6 +2182,43 @@ void IQRouter::_SWAllocUpdate( )
 //------------------------------------------------------------------------------
 // switch traversal
 //------------------------------------------------------------------------------
+
+void IQRouter::_McRoute(int input, int vc, Flit * f)
+{
+  assert(!_speculative && !_hold_switch_for_packet && !_noq && _vc_allocator);
+  assert(_input_speedup == 1 && _output_speedup == 1 && _output_buffer_size == -1);
+  vector<McBranch> & br = _mc[input*_vcs + vc];
+  if(br.empty()) {
+    for(size_t i = 0; i < f->mdest.size(); ++i) {
+      f->dest = f->mdest[i];
+      OutputSet os;
+      _rf(this, f, input, &os, false);
+      assert(os.GetSet().size() == 1);
+      OutputSet::sSetElement const e = *os.GetSet().begin();
+      size_t b = 0;
+      while(b < br.size() && br[b].port != e.output_port) {
+	++b;
+      }
+      if(b == br.size()) {
+	br.push_back(McBranch{e.output_port, e.vc_start, e.vc_end, vector<int>()});
+      }
+      br[b].dests.push_back(f->mdest[i]);
+    }
+  }
+  f->dest = br[0].dests[0];
+}
+
+void IQRouter::_McSend(Flit const * f, vector<int> const & dests, int input, int output, int out_vc)
+{
+  Flit * const c = Flit::New();
+  *c = *f;
+  c->mdest = dests;
+  c->dest = dests[0];
+  c->hops++;
+  c->vc = out_vc;
+  _next_buf[output]->SendingFlit(c);
+  _crossbar_flits.push_back(make_pair(-1, make_pair(c, make_pair(input, output))));
+}
 
 void IQRouter::_SwitchEvaluate( )
 {
